@@ -1,0 +1,17 @@
+# Generated CMake build products
+/build/
+/build-*/
+
+# Local game progress and preferences
+/minesweeper*.save
+/minesweeper.settings
+/minesweeper.statistics
+/minesweeper.scoreboard
+
+# Benchmark output
+/benchmark.csv
+/*.csv
+
+# macOS metadata
+.DS_Store
+**/.DS_Store
