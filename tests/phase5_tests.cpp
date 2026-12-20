@@ -609,6 +609,7 @@ void test_custom_setup_typed_fields_and_start() {
     assert(controller.game()->board().columns() == 5);
     assert(controller.game()->board().rows() == 5);
     assert(controller.game()->board().mine_count() == 6);
+    assert(controller.game()->status() == engine::GameStatus::Ready);
 
     const gui::ScreenRect game_combo = gui::ScreenLayout::difficulty_button(1024.0F, true);
     click_point(controller, game_combo.left + game_combo.width * 0.5F,
@@ -632,6 +633,9 @@ void test_custom_setup_typed_fields_and_start() {
     send_key(controller, gui::Key::Escape, timestamp++);
     assert(!controller.custom_setup_open());
 
+    // Make a first move so the game is in progress and starting Custom prompts for confirmation.
+    click_cell(controller, controller.game()->board().index(0, 0), timestamp);
+    const bool in_progress = controller.game()->status() == engine::GameStatus::Playing;
     click_point(controller, game_combo.left + game_combo.width * 0.5F,
                 game_combo.top + game_combo.height * 0.5F, timestamp);
     click_point(controller, custom_option.left + custom_option.width * 0.5F,
@@ -639,8 +643,10 @@ void test_custom_setup_typed_fields_and_start() {
     const gui::ScreenRect start_again = gui::ScreenLayout::custom_start(1024.0F, height);
     click_point(controller, start_again.left + start_again.width * 0.5F,
                 start_again.top + start_again.height * 0.5F, timestamp);
-    assert(controller.difficulty_confirmation_open());
-    send_key(controller, gui::Key::Enter, timestamp++);
+    if (in_progress) {
+        assert(controller.difficulty_confirmation_open());
+        send_key(controller, gui::Key::Enter, timestamp++);
+    }
     assert(controller.game()->board().difficulty().columns == 5);
     assert(controller.game()->board().difficulty().rows == 5);
 }

@@ -93,7 +93,10 @@ bool Scoreboard::load(const std::string& path) {
             clear();
             return false;
         }
-        if (difficulty == "Extreme" || difficulty == "Custom") continue;
+        if (difficulty == "Extreme" || difficulty == "Custom") {
+            have_line = static_cast<bool>(std::getline(input, line));
+            continue;
+        }
         auto* tree = trees_.find(difficulty);
         if (tree == nullptr) {
             trees_.insert_or_assign(difficulty, ds::BinarySearchTree<ScoreKey>{});

@@ -3,9 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 #include <future>
-#include <iostream>
 
 namespace app {
 
@@ -43,10 +41,6 @@ void Controller::new_game(engine::Difficulty difficulty, std::uint64_t seed) {
                 difficulty, seed, difficulty.rows / 2, difficulty.columns / 2, options);
             bypass_guess_free_once_ = true;
             new_game(difficulty, generated.board.seed());
-            const gui::Vec2f first = camera_.world_to_screen(
-                static_cast<float>(difficulty.columns / 2) + 0.5F,
-                static_cast<float>(difficulty.rows / 2) + 0.5F);
-            apply_game_click(gui::InputCommand{gui::InputCommandType::Reveal, first.x, first.y});
             notice_ = generated.notice;
             return;
         }
@@ -184,11 +178,11 @@ void Controller::handle(const gui::InputEvent& event) {
         for (std::size_t field = 0U; field < 3U; ++field) {
             const float width = camera_.viewport_width();
             const float height = camera_.viewport_height();
-            if (gui::ScreenLayout::custom_minus(width, height, field).contains(event.x, event.y) ||
-                gui::ScreenLayout::custom_plus(width, height, field).contains(event.x, event.y)) {
+            const bool hit_plus = gui::ScreenLayout::custom_plus(width, height, field).contains(event.x, event.y);
+            const bool hit_minus = gui::ScreenLayout::custom_minus(width, height, field).contains(event.x, event.y);
+            if (hit_minus || hit_plus) {
                 custom_repeat_field_ = static_cast<int>(field);
-                custom_repeat_delta_ = gui::ScreenLayout::custom_plus(width, height, field).contains(event.x, event.y)
-                    ? 1 : -1;
+                custom_repeat_delta_ = hit_plus ? 1 : -1;
                 custom_repeat_next_ms_ = event.timestamp_ms + 400U;
                 adjust_custom_field(field, custom_repeat_delta_);
                 return;
@@ -198,9 +192,7 @@ void Controller::handle(const gui::InputEvent& event) {
     if (custom_setup_open_ && custom_field_focus_ >= 0 &&
         event.type == gui::InputEventType::TextEntered) {
         if (event.character >= U'0' && event.character <= U'9') {
-            std::string* field = custom_field_focus_ == 0 ? &custom_columns_text_
-                               : custom_field_focus_ == 1 ? &custom_rows_text_
-                                                         : &custom_mines_text_;
+            std::string* field = custom_field_text(static_cast<std::size_t>(custom_field_focus_));
             if (field->size() < 3U) field->push_back(static_cast<char>(event.character));
             update_custom_value();
         }
@@ -209,9 +201,7 @@ void Controller::handle(const gui::InputEvent& event) {
     if (custom_setup_open_ && custom_field_focus_ >= 0 &&
         event.type == gui::InputEventType::KeyPressed &&
         event.key == gui::Key::Backspace) {
-        std::string* field = custom_field_focus_ == 0 ? &custom_columns_text_
-                           : custom_field_focus_ == 1 ? &custom_rows_text_
-                                                     : &custom_mines_text_;
+        std::string* field = custom_field_text(static_cast<std::size_t>(custom_field_focus_));
         if (!field->empty()) field->pop_back();
         update_custom_value();
         return;
@@ -223,7 +213,16 @@ void Controller::handle(const gui::InputEvent& event) {
         cursor_x_ = event.x;
         cursor_y_ = event.y;
     }
-    const gui::InputCommand command = input_.handle(event);
+    gui::InputCommand command = input_.handle(event);
+    const bool interacting_with_ui = screen_ != Screen::Game || custom_setup_open_ ||
+        difficulty_dropdown_open_ || reset_confirmation_open_ ||
+        pending_difficulty_.has_value() || menu_open_ || game_ == nullptr;
+    if (interacting_with_ui && event.type == gui::InputEventType::MouseReleased &&
+        event.button == gui::MouseButton::Left &&
+        command.type == gui::InputCommandType::Flag) {
+        command.type = gui::InputCommandType::Reveal;
+        command.secondary_action = false;
+    }
     apply(command);
 }
 
@@ -252,12 +251,6 @@ void Controller::finish_guess_free_generation() {
     const std::uint64_t generated_seed = result.board.seed();
     bypass_guess_free_once_ = true;
     new_game(generated_difficulty, generated_seed);
-    const int row = generated_difficulty.rows / 2;
-    const int column = generated_difficulty.columns / 2;
-    const gui::Vec2f first_click = camera_.world_to_screen(static_cast<float>(column) + 0.5F,
-                                                            static_cast<float>(row) + 0.5F);
-    apply_game_click(gui::InputCommand{gui::InputCommandType::Reveal,
-                                       first_click.x, first_click.y});
     notice_ = result.notice;
 }
 
@@ -286,20 +279,12 @@ void Controller::apply(const gui::InputCommand& command) {
     if (custom_setup_open_) {
         if (command.type == gui::InputCommandType::Back) {
             if (custom_field_focus_ >= 0) {
-                std::string* field = custom_field_focus_ == 0 ? &custom_columns_text_
-                                   : custom_field_focus_ == 1 ? &custom_rows_text_
-                                                             : &custom_mines_text_;
-                *field = custom_previous_values_[static_cast<std::size_t>(custom_field_focus_)];
+                const std::size_t focused = static_cast<std::size_t>(custom_field_focus_);
+                *custom_field_text(focused) = custom_previous_values_[focused];
                 update_custom_value();
                 custom_field_focus_ = -1;
             } else {
-                custom_setup_open_ = false;
-                if (screen_ == Screen::Game && game_ != nullptr &&
-                    game_->status() == engine::GameStatus::Playing) {
-                    menu_open_ = false;
-                    timer_paused_ = false;
-                    timer_last_update_ms_ = clock_ms();
-                }
+                close_custom_setup();
             }
             return;
         }
@@ -307,18 +292,15 @@ void Controller::apply(const gui::InputCommand& command) {
             command.type == gui::InputCommandType::Tab) {
             if (custom_field_focus_ >= 0) {
                 const std::size_t field = static_cast<std::size_t>(custom_field_focus_);
-                std::string* current = field == 0U ? &custom_columns_text_
-                                     : field == 1U ? &custom_rows_text_ : &custom_mines_text_;
+                std::string* current = custom_field_text(field);
                 if (current->empty()) *current = custom_previous_values_[field];
                 update_custom_value();
-                custom_previous_values_[field] = field == 0U ? custom_columns_text_
-                    : field == 1U ? custom_rows_text_ : custom_mines_text_;
+                custom_previous_values_[field] = *current;
                 custom_field_focus_ = command.type == gui::InputCommandType::Tab
                     ? (custom_field_focus_ + 1) % 3 : -1;
                 if (command.type == gui::InputCommandType::Tab) {
                     const std::size_t next = static_cast<std::size_t>(custom_field_focus_);
-                    std::string* next_value = next == 0U ? &custom_columns_text_
-                                         : next == 1U ? &custom_rows_text_ : &custom_mines_text_;
+                    std::string* next_value = custom_field_text(next);
                     custom_previous_values_[next] = *next_value;
                     next_value->clear();
                 }
@@ -333,37 +315,31 @@ void Controller::apply(const gui::InputCommand& command) {
                     if (custom_field_focus_ >= 0 &&
                         custom_field_focus_ != static_cast<int>(field)) {
                         const std::size_t previous = static_cast<std::size_t>(custom_field_focus_);
-                        std::string* active = previous == 0U ? &custom_columns_text_
-                                            : previous == 1U ? &custom_rows_text_ : &custom_mines_text_;
+                        std::string* active = custom_field_text(previous);
                         if (active->empty()) *active = custom_previous_values_[previous];
                         update_custom_value();
                         if (custom_values_valid()) {
                             custom_previous_values_[previous] = *active;
                         }
                     }
+                    std::string* selected = custom_field_text(field);
                     if (custom_field_focus_ < 0) {
-                        custom_previous_values_[field] = field == 0U ? custom_columns_text_
-                            : field == 1U ? custom_rows_text_ : custom_mines_text_;
+                        custom_previous_values_[field] = *selected;
                     }
                     custom_field_focus_ = static_cast<int>(field);
-                    std::string* selected = field == 0U ? &custom_columns_text_
-                                         : field == 1U ? &custom_rows_text_
-                                                       : &custom_mines_text_;
                     selected->clear();
                     return;
                 }
-                if (gui::ScreenLayout::custom_minus(width, height, field).contains(command.x, command.y) ||
-                    gui::ScreenLayout::custom_plus(width, height, field).contains(command.x, command.y)) {
-                    const int delta = gui::ScreenLayout::custom_plus(width, height, field).contains(command.x, command.y)
-                        ? 1 : -1;
-                    adjust_custom_field(field, delta);
+                const bool hit_plus = gui::ScreenLayout::custom_plus(width, height, field).contains(command.x, command.y);
+                const bool hit_minus = gui::ScreenLayout::custom_minus(width, height, field).contains(command.x, command.y);
+                if (hit_minus || hit_plus) {
+                    adjust_custom_field(field, hit_plus ? 1 : -1);
                     return;
                 }
             }
             if (custom_field_focus_ >= 0) {
                 const std::size_t focused = static_cast<std::size_t>(custom_field_focus_);
-                std::string* active = focused == 0U ? &custom_columns_text_
-                                    : focused == 1U ? &custom_rows_text_ : &custom_mines_text_;
+                std::string* active = custom_field_text(focused);
                 if (active->empty()) *active = custom_previous_values_[focused];
                 update_custom_value();
                 custom_previous_values_[focused] = *active;
@@ -371,13 +347,7 @@ void Controller::apply(const gui::InputCommand& command) {
             }
             if (gui::ScreenLayout::custom_close(width, height).contains(command.x, command.y)) {
                 custom_field_focus_ = -1;
-                custom_setup_open_ = false;
-                if (screen_ == Screen::Game && game_ != nullptr &&
-                    game_->status() == engine::GameStatus::Playing) {
-                    menu_open_ = false;
-                    timer_paused_ = false;
-                    timer_last_update_ms_ = clock_ms();
-                }
+                close_custom_setup();
                 return;
             }
             if (gui::ScreenLayout::custom_reset(width, height).contains(command.x, command.y)) {
@@ -453,13 +423,13 @@ void Controller::apply(const gui::InputCommand& command) {
     }
     if (command.type == gui::InputCommandType::ToggleDropdown) {
         if (screen_ == Screen::Home || screen_ == Screen::Game) {
-            set_dropdown_open(!difficulty_dropdown_open_, "key V");
+            set_dropdown_open(!difficulty_dropdown_open_);
         }
         return;
     }
     if (difficulty_dropdown_open_) {
         if (command.type == gui::InputCommandType::Back) {
-            set_dropdown_open(false, "Escape");
+            set_dropdown_open(false);
             return;
         }
         const std::size_t level_count = engine::difficulty_presets().size();
@@ -475,11 +445,13 @@ void Controller::apply(const gui::InputCommand& command) {
         }
         if (command.type == gui::InputCommandType::Reveal || command.type == gui::InputCommandType::Flag) {
             if (command.type == gui::InputCommandType::Flag) {
-                set_dropdown_open(false, "click outside");
+                set_dropdown_open(false);
                 return;
             }
             const gui::DropdownLayout layout = gui::ScreenLayout::dropdown_layout(
-                camera_.viewport_width(), window_height_, screen_ == Screen::Game, 350.0F, 36.0F,
+                camera_.viewport_width(), window_height_, screen_ == Screen::Game, 350.0F,
+                gui::ScreenLayout::dropdown_row_height(
+                    camera_.viewport_height(), settings_.get().text_size_level),
                 screen_ == Screen::Home && has_save());
             for (std::size_t index = 0U; index < level_count; ++index) {
                 if (layout.items[index].contains(command.x, command.y)) {
@@ -487,7 +459,7 @@ void Controller::apply(const gui::InputCommand& command) {
                     return;
                 }
             }
-            set_dropdown_open(false, "click outside");
+            set_dropdown_open(false);
             return;
         }
         return;
@@ -499,7 +471,7 @@ void Controller::apply(const gui::InputCommand& command) {
         pause_timer();
         screen_ = Screen::Home;
         menu_open_ = true;
-        set_dropdown_open(false, "menu");
+        set_dropdown_open(false);
         return;
     }
     if (command.type == gui::InputCommandType::ThemeNext) {
@@ -524,7 +496,7 @@ void Controller::apply(const gui::InputCommand& command) {
     }
     if ((screen_ == Screen::Home || screen_ == Screen::Game) &&
         (command.type == gui::InputCommandType::Down || command.type == gui::InputCommandType::Enter)) {
-        set_dropdown_open(true, command.type == gui::InputCommandType::Down ? "key Down" : "key Enter");
+        set_dropdown_open(true);
         return;
     }
     if (screen_ == Screen::Home) {
@@ -532,13 +504,7 @@ void Controller::apply(const gui::InputCommand& command) {
             const gui::ScreenRect difficulty_button = gui::ScreenLayout::home_difficulty_button(
                 camera_.viewport_width(), window_height_, has_save());
             if (difficulty_button.contains(command.x, command.y)) {
-                const auto& presets = engine::difficulty_presets();
-                const auto selected = std::find_if(presets.begin(), presets.end(), [this](const auto& value) {
-                    return value.name == difficulty_.name;
-                });
-                dropdown_difficulty_index_ = selected == presets.end() ? 0U
-                    : static_cast<std::size_t>(selected - presets.begin());
-                set_dropdown_open(true, "click");
+                set_dropdown_open(true);
                 return;
             }
             apply_home_click(command.x, command.y);
@@ -650,13 +616,7 @@ void Controller::apply(const gui::InputCommand& command) {
     }
     if (command.type == gui::InputCommandType::Reveal &&
         gui::ScreenLayout::difficulty_button(camera_.viewport_width(), true).contains(command.x, command.y)) {
-        const auto& presets = engine::difficulty_presets();
-        const auto selected = std::find_if(presets.begin(), presets.end(), [this](const auto& value) {
-            return value.name == difficulty_.name;
-        });
-        dropdown_difficulty_index_ = selected == presets.end() ? 0U
-            : static_cast<std::size_t>(selected - presets.begin());
-        set_dropdown_open(true, "click");
+        set_dropdown_open(true);
         return;
     }
     if (command.type == gui::InputCommandType::Reveal || command.type == gui::InputCommandType::Flag ||
@@ -677,6 +637,22 @@ void Controller::open_custom_setup() {
         pause_timer();
         menu_open_ = true;
     }
+}
+
+void Controller::close_custom_setup() {
+    custom_setup_open_ = false;
+    if (screen_ == Screen::Game && game_ != nullptr &&
+        game_->status() == engine::GameStatus::Playing) {
+        menu_open_ = false;
+        timer_paused_ = false;
+        timer_last_update_ms_ = clock_ms();
+    }
+}
+
+std::string* Controller::custom_field_text(std::size_t field) noexcept {
+    if (field == 0U) return &custom_columns_text_;
+    if (field == 1U) return &custom_rows_text_;
+    return &custom_mines_text_;
 }
 
 void Controller::update_custom_value() {
@@ -941,7 +917,7 @@ void Controller::request_hint() {
     notice_ = explanation_.empty() ? "A safe cell is highlighted." : explanation_;
 }
 
-void Controller::next_theme() {
+void Controller::shift_theme(int delta) {
     const std::vector<std::string> names = themes_.names();
     if (names.empty()) {
         return;
@@ -950,26 +926,24 @@ void Controller::next_theme() {
     const std::size_t current = iterator == names.end()
                                     ? 0U
                                     : static_cast<std::size_t>(iterator - names.begin());
-    const std::string& next = names[(current + 1U) % names.size()];
-    settings_.set_theme(next);
+    const std::size_t count = names.size();
+    const std::size_t offset = delta >= 0
+        ? static_cast<std::size_t>(delta) % count
+        : count - (static_cast<std::size_t>(-delta) % count);
+    const std::string& target = names[(current + offset) % count];
+    settings_.set_theme(target);
     (void)settings_.save(settings_path_);
-    (void)themes_.select(next);
+    (void)themes_.select(target);
     animations_.enqueue_theme_crossfade(clock_ms());
-    notice_ = "Theme: " + next;
+    notice_ = "Theme: " + target;
+}
+
+void Controller::next_theme() {
+    shift_theme(1);
 }
 
 void Controller::previous_theme() {
-    const std::vector<std::string> names = themes_.names();
-    if (names.empty()) return;
-    const auto iterator = std::find(names.begin(), names.end(), themes_.current_name());
-    const std::size_t current = iterator == names.end()
-        ? 0U : static_cast<std::size_t>(iterator - names.begin());
-    const std::string& previous = names[(current + names.size() - 1U) % names.size()];
-    settings_.set_theme(previous);
-    (void)settings_.save(settings_path_);
-    (void)themes_.select(previous);
-    animations_.enqueue_theme_crossfade(clock_ms());
-    notice_ = "Theme: " + previous;
+    shift_theme(-1);
 }
 
 void Controller::toggle_animations() {
@@ -1007,20 +981,21 @@ void Controller::update_text_size(int delta, bool wrap) {
     notice_ = std::string("Text size: ") + names[settings_.get().text_size_level - 1];
 }
 
-void Controller::set_dropdown_open(bool open, const char* via) {
+void Controller::sync_dropdown_index() {
+    const auto& levels = engine::difficulty_presets();
+    const auto current = std::find_if(levels.begin(), levels.end(), [this](const auto& level) {
+        return level.name == difficulty_.name;
+    });
+    dropdown_difficulty_index_ = current == levels.end() ? 0U
+        : static_cast<std::size_t>(current - levels.begin());
+}
+
+void Controller::set_dropdown_open(bool open) {
     if (difficulty_dropdown_open_ == open) return;
     difficulty_dropdown_open_ = open;
     redraw_requested_ = true;
     if (open) {
-        const auto& levels = engine::difficulty_presets();
-        const auto current = std::find_if(levels.begin(), levels.end(), [this](const auto& level) {
-            return level.name == difficulty_.name;
-        });
-        dropdown_difficulty_index_ = current == levels.end() ? 0U
-            : static_cast<std::size_t>(current - levels.begin());
-        std::cout << "Dropdown opened via " << via << '\n';
-    } else {
-        std::cout << "Dropdown closed via " << via << '\n';
+        sync_dropdown_index();
     }
 }
 
@@ -1029,7 +1004,7 @@ void Controller::select_difficulty(std::size_t index) {
     if (index >= presets.size()) {
         return;
     }
-    set_dropdown_open(false, "selection");
+    set_dropdown_open(false);
     const engine::Difficulty selected = presets[index];
     if (selected.name == "Custom") {
         open_custom_setup();

@@ -100,15 +100,13 @@ std::optional<SaveData> Storage::from_game(const engine::Game& game) {
     if (data.moves.empty()) {
         return std::nullopt;
     }
-    if (!data.moves.empty()) {
-        const engine::Move& first = data.moves.front();
-        if (first.kind != engine::MoveKind::Reveal || first.index < 0) {
-            return std::nullopt;
-        }
-        const auto [row, column] = game.board().coordinates(first.index);
-        data.first_click_row = row;
-        data.first_click_column = column;
+    const engine::Move& first = data.moves.front();
+    if (first.kind != engine::MoveKind::Reveal || first.index < 0) {
+        return std::nullopt;
     }
+    const auto [row, column] = game.board().coordinates(first.index);
+    data.first_click_row = row;
+    data.first_click_column = column;
     data.checksum = checksum(payload_for(data));
     return data;
 }

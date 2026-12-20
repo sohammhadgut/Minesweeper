@@ -23,10 +23,12 @@ template <typename Key, typename Compare = std::less<Key>>
 class BinarySearchTree {
 public:
     BinarySearchTree() = default;
-    BinarySearchTree(const BinarySearchTree& other) : root_(clone(other.root_)), size_(other.size_) {}
+    BinarySearchTree(const BinarySearchTree& other)
+        : root_(clone(other.root_)), size_(other.size_), compare_(other.compare_) {}
     BinarySearchTree& operator=(const BinarySearchTree& other) {
         if (this != &other) {
             clear();
+            compare_ = other.compare_;
             root_ = clone(other.root_);
             size_ = other.size_;
         }

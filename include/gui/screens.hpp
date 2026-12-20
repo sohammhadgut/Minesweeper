@@ -64,6 +64,8 @@ public:
                                                            bool has_save) noexcept;
     [[nodiscard]] static ScreenRect difficulty_option(float width, bool in_game,
         std::size_t index, float height = 720.0F, bool has_save = false) noexcept;
+    [[nodiscard]] static float dropdown_row_height(float viewport_height,
+                                                    int text_size_level) noexcept;
     [[nodiscard]] static DropdownLayout dropdown_layout(float width, float height,
         bool in_game, float measured_item_width, float row_height, bool has_save = false);
     [[nodiscard]] static ScreenRect settings_pill(float width, float height,

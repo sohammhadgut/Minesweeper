@@ -40,6 +40,8 @@ int main(int argc, char** argv) {
                   << row.win_rate << ',' << row.normal_generation_ms << ','
                   << row.guess_free_generation_ms << '\n';
     }
-    std::cout << "CSV written to " << config.csv_path << '\n';
+    if (!config.csv_path.empty()) {
+        std::cout << "CSV written to " << config.csv_path << '\n';
+    }
     return 0;
 }

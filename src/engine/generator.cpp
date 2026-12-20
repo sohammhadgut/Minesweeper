@@ -80,15 +80,17 @@ GuessFreeResult GuessFreeGenerator::generate(const Difficulty& difficulty,
     GuessFreeResult result{latest, false, false, 0U, 0U, 0U, {}};
 
     for (std::size_t attempt = 0U; attempt < attempts_allowed; ++attempt) {
-        const auto now = std::chrono::steady_clock::now();
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - started).count();
-        if (attempt > 0U && static_cast<std::uint64_t>(elapsed) >= options.budget_ms) {
-            break;
+        if (attempt > 0U) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - started).count();
+            if (static_cast<std::uint64_t>(elapsed) >= options.budget_ms) {
+                break;
+            }
+            const std::uint64_t attempt_seed = seed +
+                static_cast<std::uint64_t>(attempt) * 0x9E3779B97F4A7C15ULL;
+            latest = Generator::generate(
+                difficulty, attempt_seed, first_click_row, first_click_column, storage_kind);
         }
-        const std::uint64_t attempt_seed = seed +
-            static_cast<std::uint64_t>(attempt) * 0x9E3779B97F4A7C15ULL;
-        latest = Generator::generate(
-            difficulty, attempt_seed, first_click_row, first_click_column, storage_kind);
         ++result.attempts;
         if (logically_solves(latest, first_click_row, first_click_column, options.solution_cap)) {
             const auto finished = std::chrono::steady_clock::now();

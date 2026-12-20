@@ -1,124 +1,205 @@
-# DS2003 Minesweeper
+# Minesweeper (C++17 / DS2003)
 
-A C++17 Minesweeper game built for **DS2003: Fundamentals of Data Structure and Algorithms**. The desktop interface uses SFML 2.6 when available. The same app target provides a terminal version when SFML is not installed. Game rules, generation, solving, and saved data are handled outside the GUI.
+A modular C++17 Minesweeper game built with hand-written data structures for **DS2003: Fundamentals of Data Structures and Algorithms**. It ships with an optional **SFML 2** desktop GUI and automatically falls back to a playable **terminal interface** when SFML is not installed.
 
-## Run the app on macOS
+All game logic, board generation, logical solving, and persistence live outside the GUI layer and are covered by automated CTest suites.
 
-Install CMake and SFML 2 with Homebrew:
+---
+
+## Features
+
+- **Classic & Custom boards**
+  - **Easy:** 9 × 9, 10 mines
+  - **Medium:** 16 × 16, 40 mines
+  - **Hard:** 30 × 16, 99 mines
+  - **Expert:** 30 × 20, 120 mines
+  - **Custom:** 5–50 columns, 5–30 rows, 1 to `min(cells - 9, 25% of cells)` mines
+- **First-click safety & deterministic seeds** — mines are placed after the first reveal, excluding the clicked cell and its 8 neighbors, reproducible from the board seed.
+- **3-level logical solver & hints** — constraint counting (Level 1), subset subtraction (Level 2), and frontier backtracking with mine probabilities (Level 3), plus human-readable explanations for hints.
+- **Guess-free generator** — bounded-retry generation (`GuessFreeGenerator`) verified by the logical solver, with deterministic first-click-safe fallback if the attempt/time budget expires.
+- **Offline persistence** — per-difficulty resumable saves with FNV-1a checksum validation and move replay, persistent settings, aggregate statistics, and per-difficulty top-time leaderboards.
+- **Customizable desktop UI** — 6 themes (`light`, `dark`, `ocean`, `forest`, `sunset`, `lavender`), 3 text sizes, toggleable animations, configurable press-and-hold duration, pan/zoom camera, and swapped click mode.
+- **Benchmarking CLI** — measures solver win rate, guesses, recursion nodes, normal vs. guess-free generation time, and dense vs. sparse mine-storage memory/lookup cost, exporting CSV.
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- C++17 compiler (`clang++`, `g++`, or MSVC)
+- CMake 3.16+
+- *(Optional)* SFML 2.6 (`graphics`, `window`, `system`) for the desktop GUI
+
+### Build & Run
+
+#### macOS (Homebrew)
 
 ```sh
 brew install cmake sfml@2
-```
-
-From this project directory, configure, build, and launch:
-
-```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$(brew --prefix sfml@2)"
 cmake --build build --parallel
 ./build/minesweeper_app
 ```
 
-If CMake reports that SFML was not found, the build still succeeds and starts the terminal game. To run its simple smoke check:
+#### Ubuntu / Debian
+
+```sh
+sudo apt install cmake g++ libsfml-dev
+cmake -S . -B build
+cmake --build build --parallel
+./build/minesweeper_app
+```
+
+#### Windows (vcpkg)
+
+Install SFML 2 via vcpkg, configure with the vcpkg toolchain file, and build:
+
+```sh
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="<path-to-vcpkg>/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release
+.\build\Release\minesweeper_app.exe
+```
+
+#### Terminal fallback (no SFML required)
+
+If SFML is not found during configuration, `minesweeper_app` builds with the terminal UI automatically.
+
+Pass `-DMINESWEEPER_BUILD_TESTS=OFF` to skip building test executables.
+
+### Smoke Check
 
 ```sh
 ./build/minesweeper_app --smoke-test
 ```
 
-With SFML enabled, the smoke check draws a hidden frame and exits. Without SFML, it exits immediately with status 0.
+With SFML enabled, renders a hidden frame and exits; without SFML, exits immediately with status `0`.
 
-### Other platforms
+---
 
-On Ubuntu or Debian, install `cmake`, `g++`, and `libsfml-dev`, then use the same CMake configure/build commands and launch `./build/minesweeper_app`.
+## Controls
 
-On Windows, install SFML 2 through vcpkg and configure CMake with the vcpkg toolchain file. Build with `cmake --build build --config Release`; launch `build/Release/minesweeper_app.exe`. Without SFML, the terminal version is built instead.
-
-## Quick play manual
-
-The home screen offers **Continue** when an unfinished save is available, **New Game**, **Stats**, and **Settings**. New Game lets you choose Easy, Medium, Hard, Expert, or configure a custom board.
-
-### Desktop controls
+### Desktop (SFML)
 
 | Input | Action |
-|---|---|
-| Left click | Reveal a cell; click a revealed number to chord |
-| Right click | Toggle a flag |
-| Hold left click | Use the secondary action (flag in Reveal mode, reveal in Flag mode) |
-| `X` or the in-game mode pill | Swap the left- and right-click actions |
-| `V`, then Up/Down and Enter | Open and choose a difficulty |
-| Middle drag or Space + left drag | Pan the board |
-| `+` / `-` | Zoom in or out |
-| `0` or Fit | Fit the board to the window |
-| `H` | Show a safe hint and its explanation after the first reveal |
+| --- | --- |
+| Left click | Reveal cell (or chord on a revealed number) |
+| Right click | Toggle flag |
+| Hold left click | Secondary action (flag in Reveal mode, reveal in Flag mode) |
+| `X` or mode pill | Swap left- and right-click actions |
+| `V`, then `Up` / `Down` + `Enter` | Open and select difficulty |
+| Middle drag or `Space` + left drag | Pan board |
+| `+` / `-` | Zoom in / out |
+| `0` or **Fit** button | Fit board to viewport |
+| `H` | Highlight a provably safe hint with explanation |
 | `N` | Start a new game |
-| `T` | Cycle the six themes during a game |
+| `T` | Cycle through the 6 color themes |
 | `A` | Toggle animations |
 | `[` / `]` | Decrease / increase press-and-hold duration |
-| `,` / `.` | Decrease / increase the default zoom |
-| `Esc` | Return to the home screen |
+| `,` / `.` | Decrease / increase default zoom |
+| `Esc` | Close active overlay or return to Home |
 
-Mouse-wheel zoom is disabled. The Settings screen has clickable controls for theme, hold duration, animation, default zoom, text size (Small, Medium, Large), and resetting statistics. The Stats screen shows totals and top times. The hint panel explains the solver deduction when one is available. Engine snapshot history is implemented and tested, but undo and redo are not exposed in the UI.
+Mouse-wheel zoom is intentionally disabled. Theme, hold duration, animations, default zoom, text size (`Small`, `Medium`, `Large`), and stats reset are all accessible on the **Settings** screen.
 
-The terminal fallback accepts `n` to start an Easy game, `r <cell number>` to reveal, `f <cell number>` to flag, and `q` to quit. It prints cell indexes above the board so you can enter a cell number.
+### Terminal Fallback
 
-## Saves and local data
+| Command | Action |
+| --- | --- |
+| `n` | Start a new Easy game |
+| `r <cell>` | Reveal cell by printed cell index |
+| `f <cell>` | Toggle flag on cell by printed cell index |
+| `q` | Quit |
 
-The app works offline and writes its files in the current working directory:
+---
 
-- `minesweeper.<Difficulty>.save` — resumable game state and move replay.
-- `minesweeper.settings` — preferences such as theme, controls, and text size.
-- `minesweeper.statistics` — aggregate results.
-- `minesweeper.scoreboard` — best-time records.
+## Running Tests
 
-These are runtime data, not disposable build output. Keep them to preserve progress and preferences. The benchmark writes CSV only when asked to do so, for example:
+```sh
+ctest --test-dir build --output-on-failure
+```
+
+| Test target | Covers |
+| --- | --- |
+| `phase1_tests` | Board, dense vs. sparse storage, RNG, custom difficulty validation |
+| `phase2_tests` | `Stack`, `CircularQueue`, `FloodFill`, `Game` rules, undo/redo `History` |
+| `phase3_tests` | Logical solver (Levels 1–3), `MinHeap`, hints, guess-free generator |
+| `phase4_tests` | `LinkedList` move log, save/replay & checksums, `HashMap`, `BinarySearchTree` scoreboard, statistics, settings |
+| `phase5_tests` | Camera, input tracker, layout, custom setup dialog, controller flows |
+| `phase6_tests` | Animations, theme crossfade, controller integration |
+| `phase7_tests` | Benchmark runner and CSV export |
+
+---
+
+## Benchmarking
 
 ```sh
 ./build/minesweeper_benchmark --games 10 --output build/benchmark.csv --seed 12345
 ```
 
-## How the project uses the syllabus
+Supported flags:
 
-The uploaded FDSA syllabus lists six units: data structures and complexity; arrays, searching and sorting; stacks and queues; linked lists; trees; and graphs and hashing. Minesweeper gives these ideas a shared practical setting: a grid is stored and traversed, clues drive deductions, and game records are persisted. The implementation uses selected topics from each unit; it does **not** implement every syllabus topic. The detailed audit is in [`docs/DS_ALGO_USAGE.md`](docs/DS_ALGO_USAGE.md), algorithm explanations in [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md), and viva notes in [`docs/VIVA.md`](docs/VIVA.md).
+- `--games <n>` — games per difficulty (default: `3`)
+- `--output <path>` — output CSV path (default: `benchmark.csv`)
+- `--seed <n>` — base PRNG seed (default: `7000`)
+- `--cols <n> --rows <n> --mines <n>` — optional custom board configuration
 
-### Algorithms used
+---
 
-| Algorithm | How the project uses it | Implementation |
-|---|---|---|
-| Fisher–Yates shuffle | Randomizes eligible cells before placing mines, while keeping the board reproducible from its seed. | `Board::place_mines_excluding` in `src/engine/board.cpp` |
-| Breadth-first search (BFS) | Reveals connected empty areas in flood fill; also groups connected solver-frontier cells. | `FloodFill::reveal` in `src/engine/flood.cpp`; component search in `src/engine/solver.cpp` |
-| Constraint counting | Uses revealed numbers and adjacent flags/known cells to infer safe cells and mines. | Level 1 deductions in `src/engine/solver.cpp` |
-| Constraint subset subtraction | Compares overlapping clue constraints; the difference identifies additional safe cells or mines. | Level 2 deductions in `src/engine/solver.cpp` |
-| Recursive backtracking / frontier enumeration | Tries valid mine assignments for constrained frontier cells, then derives per-cell mine probabilities and safe hints. | Level 3 solver in `src/engine/solver.cpp` |
-| Min-heap priority ordering | Chooses highly constrained frontier variables early during solver enumeration. | `ds::MinHeap` in `include/ds/min_heap.hpp`, used by `src/engine/solver.cpp` |
-| Guess-free generation with bounded retries | Generates boards from reproducible attempt seeds and keeps one only if the logical solver can finish it without guessing; otherwise returns a first-click-safe fallback when the attempt or time budget ends. | `GuessFreeGenerator::generate` in `src/engine/generator.cpp` |
-| Binary search | Looks up coordinates in sorted sparse-mine storage and checks sorted solver cell lists. | `std::lower_bound` in `include/ds/sparse_matrix.hpp`; `std::binary_search` in `src/engine/solver.cpp` |
-| Binary search tree insertion and in-order traversal | Keeps scoreboard times ordered and retrieves them from fastest to slowest. | `ds::BinarySearchTree` in `include/ds/bst.hpp`; `src/services/scoreboard.cpp` |
-| Separate chaining in a hash table | Resolves hash collisions with linked bucket chains for keyed service data. | `ds::HashMap` in `include/ds/hash_map.hpp` |
-| Standard-library sorting | Orders solver constraints/results and theme names. The project calls `std::sort`; it does not implement a named textbook sort such as merge sort or quicksort. | `src/engine/solver.cpp` and `src/services/themes.cpp` |
-| FNV-1a checksum | Detects corrupted or edited saved-game payloads during load. | `Storage::checksum` in `src/services/storage.cpp` |
+## Data Structures & Algorithms
 
-The recursive solver search is backtracking over mine assignments, not graph DFS. The detailed usage audit distinguishes algorithms used during normal play from those used only by tests or benchmarks. For example, sparse-board lookup and dense-versus-sparse comparisons are primarily exercised in tests and the benchmark; normal games use dense board storage.
+Custom containers in `include/ds/`:
 
-| Syllabus unit | Project connection |
-|---|---|
-| 1. Data structures and complexity | Board generation uses a seeded random generator. Recursive solver enumeration demonstrates recursion. The benchmark compares dense and sparse storage memory estimates and lookup timings. It does not calculate Big-O/Ω/Θ at runtime. |
-| 2. Arrays, searching and sorting | The board is a flat row-major vector exposed as rows and columns. Sparse mine storage uses sorted coordinate entries and binary lookup. Preset and neighbor lookups use linear searches. Textbook bubble, selection, insertion, merge, and quick sort are not implemented. |
-| 3. Stacks and queues | Flood fill uses a circular queue for breadth-first revealing. The solver uses a min-heap and recursive search. Two stacks store engine snapshots for undo/redo, though the UI does not expose those actions. |
-| 4. Linked lists | A singly linked list stores the ordered move log used to save and replay games. Doubly and circular linked lists are not implemented. |
-| 5. Trees | A binary search tree stores ordered best times; in-order traversal returns times in order. The solver uses a heap. The project does not include an AVL tree, expression tree, or preorder/postorder traversal. |
-| 6. Graphs and hashing | The board stores each cell's neighbors as an adjacency list. BFS drives flood fill and solver component grouping. A chained hash map backs keyed service data. Adjacency matrices, graph DFS, and open addressing are not implemented. |
+| Structure | File | Role |
+| --- | --- | --- |
+| `ds::Stack` | `include/ds/stack.hpp` | Engine snapshot undo/redo history and solver decision tracking |
+| `ds::CircularQueue` | `include/ds/queue.hpp` | BFS flood fill and solver connected-component discovery |
+| `ds::MinHeap` | `include/ds/min_heap.hpp` | Solver frontier variable ordering and benchmark guess selection |
+| `ds::LinkedList` | `include/ds/linked_list.hpp` | Ordered move log for save serialization and replay |
+| `ds::BinarySearchTree` | `include/ds/bst.hpp` | Ordered per-difficulty scoreboard times (in-order traversal) |
+| `ds::HashMap` | `include/ds/hash_map.hpp` | Separate-chaining hash table for themes, statistics, and scoreboards |
+| `ds::SparseMatrix` | `include/ds/sparse_matrix.hpp` | Sorted-triplet sparse mine storage with binary-search lookup (tested & benchmarked) |
 
-Additional course topics such as expression conversion, sparse-matrix transpose, deque, and the standard textbook sorting algorithms are outside this project's implemented scope. The benchmark, automated tests, and documentation are included to make the implemented structures and their limits reviewable.
+Key algorithms:
 
-## Project layout
+- **Fisher–Yates shuffle** — seeded mine placement (`src/engine/board.cpp`)
+- **BFS** — flood-fill cell reveals (`src/engine/flood.cpp`) and solver frontier components (`src/engine/solver.cpp`)
+- **Constraint propagation & backtracking** — Level 1 counting, Level 2 subset subtraction, Level 3 frontier enumeration (`src/engine/solver.cpp`)
+- **FNV-1a checksum** — save integrity verification (`src/services/storage.cpp`)
 
-- `include/ds/` — hand-written stack, queue, heap, list, tree, sparse matrix, and hash map.
-- `include/engine/`, `src/engine/` — board, generation, game rules, flood fill, history, and solver.
-- `include/services/`, `src/services/` — saves/replay, settings, themes, stats, scoreboard, and benchmark.
-- `include/gui/`, `src/gui/` — input, camera, screens, animations, and SFML renderer.
-- `include/app/`, `src/app/` — controller, desktop/terminal entry point, and benchmark command.
-- `tests/` — phase-organized tests for data structures, engine, services, and UI support.
-- `docs/` — detailed algorithm, syllabus usage, and viva references.
+For detailed algorithm walkthroughs and the full DS2003 syllabus audit, see:
 
-## Build options
+- [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md)
+- [`docs/DS_ALGO_USAGE.md`](docs/DS_ALGO_USAGE.md)
 
-The core and terminal fallback require only a C++17 compiler and CMake. SFML 2 is optional and enables the desktop window. A system font is loaded from available platform paths; the renderer has font fallbacks. CMake builds the test targets by default; configure with `-DMINESWEEPER_BUILD_TESTS=OFF` to omit those targets.
+---
+
+## Project Structure
+
+```text
+.
+├── CMakeLists.txt
+├── docs/
+│   ├── ALGORITHMS.md       # Detailed algorithm notes
+│   └── DS_ALGO_USAGE.md    # DS2003 syllabus usage audit
+├── include/
+│   ├── app/                # Headless controller header
+│   ├── ds/                 # Hand-written data structures
+│   ├── engine/             # Board, game rules, flood fill, generator, solver, history
+│   ├── gui/                # Camera, input, layout, animation, typography, renderer
+│   └── services/           # Storage, scoreboard, statistics, settings, themes, benchmark
+├── src/
+│   ├── app/                # Controller, SFML/terminal main, benchmark CLI
+│   ├── engine/
+│   ├── gui/
+│   └── services/
+└── tests/                  # phase1_tests.cpp – phase7_tests.cpp
+```
+
+## Runtime Data
+
+When run, the app stores local offline state in the current working directory (gitignored):
+
+- `minesweeper.<Difficulty>.save` — resumable game state and move replay
+- `minesweeper.settings` — theme, controls, zoom, and text size
+- `minesweeper.statistics` — aggregate play statistics
+- `minesweeper.scoreboard` — top-time records per difficulty

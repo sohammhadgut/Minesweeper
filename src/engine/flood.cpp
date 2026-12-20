@@ -2,8 +2,6 @@
 
 #include "ds/queue.hpp"
 
-#include <utility>
-
 namespace engine {
 
 std::vector<RevealEvent> FloodFill::reveal(Board& board, int start_index) {

@@ -1,6 +1,7 @@
 #include "gui/screens.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 
@@ -33,7 +34,6 @@ std::vector<HomeButton> ScreenLayout::home_buttons(float width, bool has_save, f
 }
 
 HomeAction ScreenLayout::home_hit(float x, float y, float width, float height, bool has_save) {
-    (void)height;
     for (const HomeButton& button : home_buttons(width, has_save, height)) {
         if (button.rect.contains(x, y)) {
             return button.action;
@@ -64,8 +64,19 @@ ScreenRect ScreenLayout::home_difficulty_button(float width, float height,
 
 ScreenRect ScreenLayout::difficulty_option(float width, bool in_game, std::size_t index,
                                             float height, bool has_save) noexcept {
-    const DropdownLayout layout = dropdown_layout(width, height, in_game, 350.0F, 36.0F, has_save);
+    const float viewport_height = std::max(100.0F, height - 112.0F);
+    const DropdownLayout layout = dropdown_layout(width, height, in_game, 350.0F,
+        dropdown_row_height(viewport_height, 2), has_save);
     return index < layout.items.size() ? layout.items[index] : ScreenRect{};
+}
+
+float ScreenLayout::dropdown_row_height(float viewport_height,
+                                        int text_size_level) noexcept {
+    const float text_scale = text_size_level == 1 ? 0.78F
+        : text_size_level == 2 ? 0.92F : 1.12F;
+    const float ui_scale = viewport_height / 720.0F * text_scale;
+    const float item_size = std::max(14.0F, std::round(26.0F * ui_scale * 1.10F));
+    return std::max(36.0F, item_size + 20.0F);
 }
 
 DropdownLayout ScreenLayout::dropdown_layout(float width, float height, bool in_game,
@@ -184,10 +195,9 @@ std::vector<HintChip> ScreenLayout::hint_chips(
             {"T", "Theme"}, {"Esc", "Menu"}}
         : std::vector<std::pair<std::string, std::string>>{{"N", "New game"}, {"V", "Level"},
             {"T", "Theme"}, {"Esc", "Menu"}};
-    const auto default_measure = [](const std::string& value, bool) {
-        return static_cast<float>(value.size()) * 8.0F;
+    const auto measure_text = [&measure](const std::string& value, bool bold) {
+        return measure ? measure(value, bold) : static_cast<float>(value.size()) * 8.0F;
     };
-    const auto& measure_text = measure ? measure : std::function<float(const std::string&, bool)>(default_measure);
     constexpr float chip_height = 34.0F;
     constexpr float key_padding = 8.0F;
     constexpr float chip_padding = 8.0F;

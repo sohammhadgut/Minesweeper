@@ -5,10 +5,7 @@
 #include "ds/stack.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <map>
-#include <numeric>
-#include <set>
 #include <sstream>
 #include <utility>
 

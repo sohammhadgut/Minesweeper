@@ -1110,10 +1110,8 @@ void Renderer::draw_overlays(const app::Controller& controller) {
                 measured_width = std::max(measured_width, item.getLocalBounds().width);
             }
         }
-        const float row_height = font_loaded_
-            ? std::max(36.0F, typography::textLineMetrics(font_, item_size).ascent +
-                              typography::textLineMetrics(font_, item_size).descent + 12.0F)
-            : 36.0F;
+        const float row_height = ScreenLayout::dropdown_row_height(
+            controller.camera().viewport_height(), controller.settings().text_size_level);
         const auto layout = ScreenLayout::dropdown_layout(width, height, in_game,
             std::max(350.0F, measured_width), row_height,
             !in_game && controller.has_save());
